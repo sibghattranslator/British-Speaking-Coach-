@@ -1,4 +1,5 @@
-import { ask, loadSettings, saveSettings, testConnection, HELP } from "./brain.js";
+import { ask, loadSettings, saveSettings, testConnection, HELP, buildLivePrompt, LIVE_KICKOFF, checkGrammar } from "./brain.js";
+import { LiveCall } from "./live.js";
 import { initAvatar, resumeAudio, lipSentence, learnTiming, stopLips, setMood, gesture } from "./avatar.js";
 
 const $ = id => document.getElementById(id);
@@ -62,7 +63,18 @@ $("clearBtn").addEventListener("click", () => {
 
 // ---------------- British voice ----------------
 const voiceSel = $("voice");
+const LIVE_VOICES = ["Aoede", "Kore", "Leda", "Zephyr", "Despina", "Callirrhoe", "Autonoe", "Erinome", "Sulafat", "Vindemiatrix"];
+const useLive = () => settings.provider === "gemini" && !!window.WebSocket && !!navigator.mediaDevices;
 function loadVoices() {
+  if (useLive()) {
+    const prev = localStorage.getItem("coach.liveVoice") || "Aoede";
+    voiceSel.textContent = "";
+    LIVE_VOICES.forEach(v => { const o = document.createElement("option"); o.value = v; o.textContent = "Voice: " + v; voiceSel.append(o); });
+    voiceSel.value = LIVE_VOICES.includes(prev) ? prev : "Aoede";
+    $("rate").hidden = true;
+    return;
+  }
+  $("rate").hidden = false;
   const all = window.speechSynthesis ? speechSynthesis.getVoices() : [];
   const prev = voiceSel.value || localStorage.getItem("coach.voice") || "";
   const score = v => (/en[-_]GB/i.test(v.lang) ? 10 : 0) + (/natural|online|neural/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 3 : 0)
@@ -80,7 +92,7 @@ function loadVoices() {
 }
 if (window.speechSynthesis) speechSynthesis.onvoiceschanged = loadVoices;
 loadVoices();
-voiceSel.addEventListener("change", () => { try { localStorage.setItem("coach.voice", voiceSel.value); } catch {} });
+voiceSel.addEventListener("change", () => { try { localStorage.setItem(useLive() ? "coach.liveVoice" : "coach.voice", voiceSel.value); } catch {} });
 
 function speak(text) {
   return new Promise(resolve => {
@@ -200,9 +212,70 @@ async function respond(latest) {
   }
 }
 
+// ---------------- Live voice call (Gemini) ----------------
+let live = null, lastQuestion = "";
+
+async function gradeAnswer(text) {
+  try {
+    const list = await checkGrammar(settings, text, lastQuestion);
+    stats.answers++; stats.mistakes += list.length; if (!list.length) { stats.clean++; gesture("thumbup"); }
+    renderStats(); addNotes(list);
+  } catch (e) { console.warn("grammar check failed", e); }
+}
+
+async function startLive() {
+  running = true;
+  $("startBtn").textContent = "End call"; $("startBtn").className = "end";
+  setAi("Connecting…"); status("Connecting to Eleanor…");
+  const call = new LiveCall({
+    apiKey: settings.apiKey, model: "", voice: voiceSel.value || "Aoede",
+    system: buildLivePrompt(interview()), kickoff: LIVE_KICKOFF,
+    cb: {
+      onState: st => {
+        if (live !== call) return;
+        if (st === "listening") {
+          $("aiTile").classList.remove("talking"); setAi("Listening"); setMe("Mic on");
+          status("Your turn. Just speak, and pause when you've finished.");
+        } else if (st === "speaking") {
+          $("aiTile").classList.add("talking"); setAi("Speaking"); setMe("Mic muted while Eleanor talks");
+          $("meTile").classList.remove("talking"); status("Eleanor is speaking…");
+        } else if (st === "reconnecting") status("Reconnecting…");
+      },
+      onYou: (text, final) => {
+        if (live !== call) return;
+        if (!final) { $("live").textContent = text; $("meTile").classList.add("talking"); return; }
+        $("live").textContent = ""; $("meTile").classList.remove("talking");
+        addLine("You", text); caption("You", text); setAi("Thinking…");
+        gradeAnswer(text);
+      },
+      onEleanor: (text, final) => {
+        if (live !== call) return;
+        caption("Eleanor", text);
+        if (final) { addLine("Eleanor", text); lastQuestion = text; }
+      },
+      onSpeakChunk: chunk => lipSentence(chunk, 1),
+      onSpeakEnd: () => stopLips(),
+      onError: msg => { if (live !== call) return; stopCall(); status(msg); caption("Problem", msg); },
+    },
+  });
+  live = call;
+  try {
+    await call.start();
+  } catch (e) {
+    if (live !== call) return;
+    stopCall();
+    let msg = e.message || "Couldn't start the call.";
+    if (e.name === "NotAllowedError") msg = "The microphone is blocked. Click the camera/mic icon in the address bar, allow the microphone, then press Start interview again.";
+    else if (e.name === "NotFoundError") msg = "No microphone found. Plug in a headset or microphone and try again.";
+    status(msg); caption("Problem", msg);
+    if (/Settings/.test(msg)) openSettings();
+  }
+}
+
 // ---------------- Start / end ----------------
 function stopCall() {
   running = false; pauseListening();
+  if (live) { live.stop(); live = null; }
   try { speechSynthesis.cancel(); } catch {}
   stopLips(); speaking = false;
   $("startBtn").textContent = "Start interview"; $("startBtn").className = "go"; setAi("Waiting"); setMe("Mic off");
@@ -212,6 +285,7 @@ $("startBtn").addEventListener("click", () => {
   if (running) { stopCall(); status("Call ended. Your corrections are saved in this browser."); return; }
   if (settings.provider !== "ollama" && !settings.apiKey) { openSettings(); status("Add your AI key first, then press Start interview."); return; }
   resumeAudio();
+  if (useLive()) { startLive(); return; }
   try { speechSynthesis.speak(new SpeechSynthesisUtterance("")); } catch {}
   running = true; micBlocked = false;
   $("startBtn").textContent = "End call"; $("startBtn").className = "end";
@@ -223,6 +297,7 @@ $("startBtn").addEventListener("click", () => {
 
 function sendTyped() {
   const t = $("answer").value.trim();
+  if (live && t) { $("answer").value = ""; live.sendText(t); addLine("You", t); caption("You", t); gradeAnswer(t); return; }
   if (!t || thinking || !running) return;
   $("answer").value = ""; try { speechSynthesis.cancel(); } catch {}
   respond(t);
@@ -259,7 +334,7 @@ function openSettings() {
 function readForm() { return { provider: $("provider").value, apiKey: $("apiKey").value.trim(), model: $("model").value.trim(), listenLang: $("listenLang").value }; }
 $("provider").addEventListener("change", showProviderHelp);
 $("settingsBtn").addEventListener("click", openSettings);
-dlg.addEventListener("close", () => { settings = readForm(); saveSettings(settings); if (rec) rec.lang = settings.listenLang || "en-GB"; });
+dlg.addEventListener("close", () => { settings = readForm(); saveSettings(settings); loadVoices(); if (rec) rec.lang = settings.listenLang || "en-GB"; });
 $("testBtn").addEventListener("click", async () => {
   $("testResult").textContent = "Testing…";
   try {
