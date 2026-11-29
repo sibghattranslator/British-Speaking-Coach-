@@ -1,0 +1,76 @@
+:root {
+  --bg: #eef1f5; --surface: #ffffff; --ink: #172033; --muted: #5d6779; --line: #dde2ea;
+  --stage: #141b2b; --stage-ink: #f2f4f8; --stage-muted: #a9b3c6; --tile: #1f2840;
+  --navy: #1d3461; --accent: #c8102e; --ok: #1f7a4d;
+  --display: "Newsreader", Georgia, "Times New Roman", serif;
+  --body: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #0d121c; --surface: #161d2b; --ink: #e8ecf3; --muted: #9aa4b6; --line: #29324a;
+    --stage: #0a0f19; --navy: #9db7ea; --accent: #ff5a6e; --ok: #2f9e66; color-scheme: dark }
+}
+* { box-sizing: border-box }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5; padding: 18px 16px 28px }
+.wrap { max-width: 1100px; margin: 0 auto; display: grid; gap: 16px }
+header { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 10px }
+h1 { font-family: var(--display); font-weight: 600; font-size: clamp(24px, 4vw, 32px); margin: 0; line-height: 1.1 }
+h1 span { color: var(--accent) }
+h2 { font-family: var(--display); font-size: 20px; margin: 0; font-weight: 600 }
+.sub { color: var(--muted); margin: 2px 0 0; max-width: 62ch }
+label { font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted) }
+label.check { text-transform: none; letter-spacing: 0; font-size: 13px; color: var(--stage-muted); display: flex; gap: 6px; align-items: center }
+input, select, textarea { font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 100% }
+input[type=checkbox] { width: auto }
+:focus-visible { outline: 2px solid var(--navy); outline-offset: 2px }
+button { font: inherit; cursor: pointer; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 10px 18px; font-weight: 600 }
+button.ghost { background: transparent }
+button.small { padding: 6px 12px; font-size: 13px; justify-self: start }
+button.go { background: var(--ok); border-color: var(--ok); color: #fff; font-size: 16px; padding: 12px 26px }
+button.end { background: var(--accent); border-color: var(--accent); color: #fff; font-size: 16px; padding: 12px 26px }
+.setup { display: flex; flex-wrap: wrap; gap: 10px; align-items: end }
+.field { display: grid; gap: 4px; flex: 1 1 170px; min-width: 0 }
+.field.narrow { flex: 0 1 150px }
+
+.call { background: var(--stage); color: var(--stage-ink); border-radius: 18px; padding: 14px; display: grid; gap: 12px }
+.tiles { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 12px }
+@media (max-width: 760px) { .tiles { grid-template-columns: minmax(0, 1fr) } }
+.tile { position: relative; border-radius: 14px; background: radial-gradient(ellipse at 50% 30%, #3a4a6e, var(--tile) 70%); aspect-ratio: 4 / 3; overflow: hidden; display: grid; place-items: center; border: 2px solid transparent; transition: border-color .2s }
+.tile.talking { border-color: #4fd18b }
+.avatar3d { position: absolute; inset: 0 }
+.loading { color: var(--stage-muted); font-size: 14px; z-index: 1 }
+.tile .name { position: absolute; left: 10px; bottom: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 13px; font-weight: 600; padding: 3px 10px; border-radius: 6px; z-index: 2 }
+.tile .state { position: absolute; right: 10px; top: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; padding: 3px 10px; border-radius: 6px; z-index: 2 }
+.me-tile { background: #1a2236 }
+.me-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1) }
+.me-face { width: 34%; aspect-ratio: 1; border-radius: 50%; background: #2c3854; display: grid; place-items: center; font-family: var(--display); font-size: clamp(28px, 5vw, 48px); color: #cfd8ea; transition: box-shadow .1s }
+.live { position: absolute; left: 12px; right: 12px; top: 40px; color: #fff; font-size: 15px; text-shadow: 0 1px 3px #000; max-height: 60%; overflow: hidden; z-index: 2 }
+.captions { background: rgba(255,255,255,.06); border-radius: 12px; padding: 12px 14px; font-family: var(--display); font-size: 19px; line-height: 1.45; min-height: 3.2em }
+.captions .who { font-family: var(--body); font-size: 12px; color: var(--stage-muted); font-weight: 600; display: block }
+.bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between }
+.bar .status { color: var(--stage-muted); font-size: 14px; flex: 1 1 220px }
+.bar .ctrls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+.bar select { background: var(--tile); color: var(--stage-ink); border-color: #33405e; width: auto; border-radius: 999px }
+.typebox { display: flex; gap: 8px }
+.typebox textarea { resize: none; flex: 1; min-width: 0; background: var(--tile); color: var(--stage-ink); border-color: #33405e }
+
+.below { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start }
+@media (max-width: 820px) { .below { grid-template-columns: minmax(0, 1fr) } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0 }
+.stats { display: flex; gap: 10px; flex-wrap: wrap }
+.stat { flex: 1 1 90px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px }
+.stat .n { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums }
+.stat .k { font-size: 12px; color: var(--muted) }
+.notes, .transcript { display: grid; gap: 10px; max-height: 380px; overflow-y: auto }
+.note { border-left: 3px solid var(--accent); padding: 2px 0 2px 10px; font-size: 14px }
+.note .was { color: var(--muted); text-decoration: line-through }
+.note .now { font-weight: 600 }
+.note .why { color: var(--muted) }
+.line { font-size: 14px; overflow-wrap: anywhere }
+.line b { color: var(--muted); font-weight: 600 }
+.empty, .tip { color: var(--muted); font-size: 13px; margin: 0 }
+
+dialog { border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--ink); padding: 0; width: min(520px, calc(100vw - 32px)) }
+dialog::backdrop { background: rgba(10, 15, 25, .55) }
+.dlg { display: grid; gap: 12px; padding: 20px }
+.dlg-actions { display: flex; gap: 8px; justify-content: end; flex-wrap: wrap }
+.tip a { color: var(--navy) }

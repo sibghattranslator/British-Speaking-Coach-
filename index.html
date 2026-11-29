@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>British Interview Coach</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Inter:wght@400;500;600&display=swap">
+  <link rel="stylesheet" href="css/style.css">
+  <script type="importmap">
+  { "imports": {
+      "three": "./vendor/three/build/three.module.js",
+      "three/addons/": "./vendor/three/addons/",
+      "talkinghead": "./vendor/talkinghead/talkinghead.mjs"
+  } }
+  </script>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>British Interview <span>Coach</span></h1>
+        <p class="sub">A live, hands-free job interview with Eleanor, a British hiring manager who corrects your English like a strict teacher.</p>
+      </div>
+      <button id="settingsBtn" class="ghost" type="button">Settings</button>
+    </header>
+
+    <div class="setup">
+      <div class="field"><label for="role">Job you're applying for</label><input id="role" value="Customer Service Executive"></div>
+      <div class="field"><label for="country">Country</label><input id="country" value="United Kingdom"></div>
+      <div class="field narrow"><label for="level">Interview style</label>
+        <select id="level"><option value="friendly">Friendly</option><option value="standard" selected>Standard</option><option value="tough">Tough</option></select></div>
+    </div>
+
+    <section class="call" aria-label="Interview call">
+      <div class="tiles">
+        <div class="tile" id="aiTile">
+          <div id="avatar" class="avatar3d"></div>
+          <div id="avatarLoading" class="loading">Loading Eleanor…</div>
+          <span class="state" id="aiState">Waiting</span>
+          <span class="name">Eleanor · Hiring Manager (UK)</span>
+        </div>
+        <div class="tile me-tile" id="meTile">
+          <video id="cam" autoplay muted playsinline hidden></video>
+          <div class="live" id="live"></div>
+          <div class="me-face" id="meFace">You</div>
+          <span class="state" id="meState">Mic off</span>
+          <span class="name">You</span>
+        </div>
+      </div>
+      <div class="captions"><span class="who" id="capWho">Eleanor</span><span id="capText">Press Start interview, allow the microphone, and just talk.</span></div>
+      <div class="typebox" id="typebox" hidden>
+        <textarea id="answer" rows="2" placeholder="Microphone not available, so type your answer and press Enter"></textarea>
+        <button id="sendBtn" type="button">Send</button>
+      </div>
+      <div class="bar">
+        <div class="status" id="status">Use Google Chrome or Microsoft Edge. Headphones work best.</div>
+        <div class="ctrls">
+          <label class="check"><input type="checkbox" id="camToggle"> Show my camera</label>
+          <select id="voice" aria-label="Eleanor's voice"></select>
+          <select id="rate" aria-label="Speaking speed"><option value="0.85">Slow</option><option value="1" selected>Normal</option><option value="1.12">Fast</option></select>
+          <button class="go" id="startBtn" type="button">Start interview</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="below">
+      <section class="panel" aria-label="Corrections">
+        <h2>Your corrections</h2>
+        <div class="stats">
+          <div class="stat"><div class="n" id="sAnswers">0</div><div class="k">answers</div></div>
+          <div class="stat"><div class="n" id="sMistakes">0</div><div class="k">mistakes fixed</div></div>
+          <div class="stat"><div class="n" id="sClean">–</div><div class="k">perfect answers</div></div>
+        </div>
+        <div class="notes" id="notes">
+          <p class="empty">Example of what you'll see here:</p>
+          <div class="note"><div class="was">I am working in call centre since three years</div><div class="now">I have been working in a call centre for three years</div><div class="why">present perfect continuous; "for" with a length of time</div></div>
+        </div>
+        <button id="clearBtn" class="ghost small" type="button">Clear saved corrections</button>
+      </section>
+      <section class="panel" aria-label="Transcript">
+        <h2>Transcript</h2>
+        <div class="transcript" id="transcript"><p class="empty">The whole conversation is written here as you talk.</p></div>
+      </section>
+    </div>
+  </div>
+
+  <dialog id="settings">
+    <form method="dialog" class="dlg">
+      <h2>Settings</h2>
+      <p class="tip">Eleanor's brain is an AI service you choose. Your key is saved only in this browser on this computer, never in the project files.</p>
+      <div class="field"><label for="provider">AI brain</label>
+        <select id="provider">
+          <option value="gemini">Google Gemini (free key)</option>
+          <option value="ollama">Ollama on this computer (offline, free)</option>
+          <option value="claude">Claude API (paid key)</option>
+        </select></div>
+      <div class="field" id="keyField"><label for="apiKey">API key</label><input id="apiKey" type="password" autocomplete="off" placeholder="Paste your key here"></div>
+      <p class="tip" id="providerHelp"></p>
+      <div class="field"><label for="model">Model (leave empty for automatic)</label><input id="model" placeholder="automatic"></div>
+      <div class="dlg-actions">
+        <button id="testBtn" type="button" class="ghost">Test connection</button>
+        <button value="close" class="go">Save</button>
+      </div>
+      <p class="tip" id="testResult"></p>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
