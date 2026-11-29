@@ -2,7 +2,7 @@ import { ask, loadSettings, saveSettings, testConnection, HELP } from "./brain.j
 import { initAvatar, resumeAudio, lipSentence, learnTiming, stopLips, setMood, gesture } from "./avatar.js";
 
 const $ = id => document.getElementById(id);
-const SILENCE_MS = 1800;   // how long you must pause before Eleanor answers
+const SILENCE_MS = 2200;   // how long you must pause before Eleanor answers
 const NOTES_KEY = "coach.notes";
 
 let settings = loadSettings();
@@ -100,10 +100,13 @@ function speak(text) {
       const u = new SpeechSynthesisUtterance(s);
       if (voice) u.voice = voice;
       u.lang = voice ? voice.lang : "en-GB"; u.rate = rate;
-      let t0 = 0;
+      let t0 = 0, done = false;
+      const go = () => { if (done) return; done = true; clearTimeout(guard); stopLips(); next(); };
+      // Some browsers never fire "end": move on anyway after a generous time.
+      const guard = setTimeout(() => { try { synth.cancel(); } catch {} go(); }, 4000 + s.split(/\s+/).length * 700 / rate);
       u.onstart = () => { t0 = performance.now(); lipSentence(s, rate); };
-      u.onend = () => { if (t0) learnTiming(s, performance.now() - t0, rate); stopLips(); next(); };
-      u.onerror = () => { stopLips(); next(); };
+      u.onend = () => { if (t0) learnTiming(s, performance.now() - t0, rate); go(); };
+      u.onerror = () => go();
       synth.speak(u);
     };
     next();
@@ -116,7 +119,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 function setupRecognition() {
   if (!SR) return null;
   const r = new SR();
-  r.lang = "en-GB"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
+  r.lang = settings.listenLang || "en-GB"; r.continuous = true; r.interimResults = true; r.maxAlternatives = 1;
   r.onstart = () => { recActive = true; setMe("Mic on"); };
   r.onresult = e => {
     if (thinking || speaking) return;
@@ -146,11 +149,11 @@ function setupRecognition() {
 }
 function listen() {
   if (!rec || recActive || micBlocked) return;
-  finalText = ""; interimText = "";
+  if (interimText) { finalText += interimText + " "; interimText = ""; }
   try { rec.start(); } catch {}
 }
 function pauseListening() {
-  clearTimeout(silenceTimer);
+  clearTimeout(silenceTimer); finalText = ""; interimText = ""; $("live").textContent = "";
   if (rec && recActive) { try { rec.abort(); } catch {} }
 }
 function endOfTurn() {
@@ -187,7 +190,8 @@ async function respond(latest) {
     await speak(r.say);
   } catch (e) {
     thinking = false; setAi("Listening");
-    status(e.message || "Something went wrong. Please say that again.");
+    const msg = e.message || "Something went wrong. Please say that again.";
+    status(msg); caption("Problem", msg); addLine("Problem", msg);
     if (/Settings/.test(e.message || "")) { stopCall(); openSettings(); return; }
   }
   if (running) {
@@ -248,14 +252,14 @@ function showProviderHelp() {
   $("keyField").hidden = p === "ollama";
 }
 function openSettings() {
-  $("provider").value = settings.provider; $("apiKey").value = settings.apiKey; $("model").value = settings.model;
+  $("provider").value = settings.provider; $("apiKey").value = settings.apiKey; $("model").value = settings.model; $("listenLang").value = settings.listenLang || "en-GB";
   $("testResult").textContent = ""; showProviderHelp();
   if (!dlg.open) dlg.showModal();
 }
-function readForm() { return { provider: $("provider").value, apiKey: $("apiKey").value.trim(), model: $("model").value.trim() }; }
+function readForm() { return { provider: $("provider").value, apiKey: $("apiKey").value.trim(), model: $("model").value.trim(), listenLang: $("listenLang").value }; }
 $("provider").addEventListener("change", showProviderHelp);
 $("settingsBtn").addEventListener("click", openSettings);
-dlg.addEventListener("close", () => { settings = readForm(); saveSettings(settings); });
+dlg.addEventListener("close", () => { settings = readForm(); saveSettings(settings); if (rec) rec.lang = settings.listenLang || "en-GB"; });
 $("testBtn").addEventListener("click", async () => {
   $("testResult").textContent = "Testing…";
   try {

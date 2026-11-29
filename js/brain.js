@@ -4,8 +4,8 @@
 const SETTINGS_KEY = "coach.settings";
 
 export function loadSettings() {
-  try { return Object.assign({ provider: "gemini", apiKey: "", model: "" }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); }
-  catch { return { provider: "gemini", apiKey: "", model: "" }; }
+  try { return Object.assign({ provider: "gemini", apiKey: "", model: "", listenLang: "en-GB" }, JSON.parse(localStorage.getItem(SETTINGS_KEY) || "{}")); }
+  catch { return { provider: "gemini", apiKey: "", model: "", listenLang: "en-GB" }; }
 }
 export function saveSettings(s) { try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); } catch {} }
 
@@ -58,47 +58,80 @@ function parseJson(text) {
 async function httpError(res, who) {
   let detail = "";
   try { const j = await res.json(); detail = (j.error && (j.error.message || j.error.type)) || j.message || ""; } catch {}
-  if (res.status === 400 && /api key/i.test(detail)) return new Error(`${who} says the API key is not valid. Check it in Settings.`);
+  if ((res.status === 400 || res.status === 401) && /api key/i.test(detail)) return new Error(`${who} says the API key is not valid. Check it in Settings.`);
   if (res.status === 401 || res.status === 403) return new Error(`${who} refused the API key. Check it in Settings.`);
   if (res.status === 429) return new Error(`${who} says you have reached your limit for now. Wait a minute and try again.`);
   return new Error(`${who} error ${res.status}${detail ? ": " + detail : ""}`);
 }
 
 // ---------------- Google Gemini ----------------
-let geminiModelCache = "";
-async function geminiPickModel(key) {
-  if (geminiModelCache) return geminiModelCache;
-  const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=200`);
-  if (!res.ok) throw await httpError(res, "Google Gemini");
+// Fast models first: big "thinking" models can take 30+ seconds or be overloaded.
+const GEMINI_PREFERRED = [
+  "gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite", "gemini-flash-latest", "gemini-3.5-flash", "gemini-2.5-flash",
+];
+let geminiModels = null;     // ordered list of models to try
+let geminiWorking = "";      // last model that answered
+const TIMEOUT_MS = 20000;
+
+async function timedFetch(url, opts, ms = TIMEOUT_MS) {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctl.signal }); }
+  catch (e) {
+    if (e.name === "AbortError") throw Object.assign(new Error("timeout"), { retry: true });
+    throw Object.assign(new Error("Can't reach Google. Check your internet connection."), { retry: true });
+  }
+  finally { clearTimeout(t); }
+}
+
+async function geminiModelList(key) {
+  if (geminiModels) return geminiModels;
+  let names = [];
+  try {
+    const res = await timedFetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", { headers: { "x-goog-api-key": key } }, 10000);
+    if (res.status === 400 || res.status === 401 || res.status === 403) throw await httpError(res, "Google Gemini");
+    if (res.ok) {
+      const data = await res.json();
+      names = (data.models || []).filter(m => (m.supportedGenerationMethods || []).includes("generateContent")).map(m => m.name.replace(/^models\//, ""));
+    }
+  } catch (e) { if (!e.retry) throw e; }
+  const list = names.length ? GEMINI_PREFERRED.filter(n => names.includes(n)) : GEMINI_PREFERRED.slice();
+  if (!list.length) list.push(...names.filter(n => /flash/.test(n) && !/image|tts|audio|live|omni|transcribe/.test(n)));
+  geminiModels = list.length ? list : GEMINI_PREFERRED.slice();
+  return geminiModels;
+}
+
+async function geminiCall(key, model, system, user) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const body = {
+    systemInstruction: { parts: [{ text: system }] },
+    contents: [{ role: "user", parts: [{ text: user }] }],
+    generationConfig: { responseMimeType: "application/json", temperature: 0.8 },
+  };
+  const res = await timedFetch(url, { method: "POST", headers: { "Content-Type": "application/json", "x-goog-api-key": key }, body: JSON.stringify(body) });
+  if (!res.ok) {
+    const err = await httpError(res, "Google Gemini");
+    // Overloaded, retired or unsupported model: try the next one.
+    if ([404, 429, 500, 503].includes(res.status) || (res.status === 400 && !/key/i.test(err.message))) err.retry = true;
+    throw err;
+  }
   const data = await res.json();
-  const names = (data.models || [])
-    .filter(m => (m.supportedGenerationMethods || []).includes("generateContent"))
-    .map(m => m.name.replace(/^models\//, ""));
-  const ver = n => parseFloat((n.match(/gemini-(\d+(?:\.\d+)?)/) || [0, 0])[1]);
-  const stable = names.filter(n => /^gemini-\d+(\.\d+)?-flash$/.test(n)).sort((a, b) => ver(b) - ver(a));
-  const any = names.filter(n => /flash/.test(n) && !/image|tts|audio|live|embedding/.test(n)).sort((a, b) => ver(b) - ver(a));
-  geminiModelCache = stable[0] || any[0] || "gemini-2.5-flash";
-  return geminiModelCache;
+  const text = (data.candidates?.[0]?.content?.parts || []).filter(p => !p.thought).map(p => p.text || "").join("");
+  if (!text) throw Object.assign(new Error("empty"), { retry: true });
+  return parseJson(text);
 }
 
 async function askGemini(s, system, user) {
   if (!s.apiKey) throw new Error("Add your free Google Gemini key in Settings first.");
-  const model = s.model || await geminiPickModel(s.apiKey);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(s.apiKey)}`;
-  const body = {
-    systemInstruction: { parts: [{ text: system }] },
-    contents: [{ role: "user", parts: [{ text: user }] }],
-    generationConfig: { responseMimeType: "application/json", temperature: 0.8, thinkingConfig: { thinkingBudget: 0 } },
-  };
-  let res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  if (res.status === 400) { // some models don't accept the "no thinking" setting
-    delete body.generationConfig.thinkingConfig;
-    res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let models = s.model ? [s.model] : await geminiModelList(s.apiKey);
+  if (geminiWorking && models.includes(geminiWorking)) models = [geminiWorking, ...models.filter(m => m !== geminiWorking)];
+  let last = null;
+  for (const m of models.slice(0, 4)) {
+    try { const r = await geminiCall(s.apiKey, m, system, user); geminiWorking = m; return r; }
+    catch (e) { last = e; if (!e.retry) throw e; }
   }
-  if (!res.ok) throw await httpError(res, "Google Gemini");
-  const data = await res.json();
-  const text = (data.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("");
-  return parseJson(text);
+  throw new Error("Google Gemini is busy or slow right now. Please say that again in a moment." + (last && last.message && !/^(timeout|empty)$/.test(last.message) ? " (" + last.message + ")" : ""));
 }
 
 // ---------------- Ollama (local) ----------------
@@ -154,7 +187,7 @@ export async function ask(settings, interview, history, latest) {
 }
 
 export async function testConnection(settings) {
-  geminiModelCache = "";
+  geminiModels = null; geminiWorking = "";
   const r = await ask(settings, { role: "Receptionist", country: "United Kingdom", style: "friendly" }, [], "hello, I am fine thank you, how is you?");
   return r;
 }
